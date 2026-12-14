@@ -1,9 +1,52 @@
 ---
 name: modelisation-3d
-description: Modéliser, texturer et animer des objets, personnages, décors et accessoires 3D en code Rust avec le moteur depht3d du dépôt (SDF + maillages, textures procédurales PBR, pièces articulées, squelettes, rendu PNG/GIF pour se relire, export .glb pour le jeu). À utiliser dès que Rémi demande un modèle 3D, un asset de jeu, un décor, un personnage, une texture, une animation, ou d'améliorer/corriger un modèle existant.
+description: Modéliser, texturer et animer des objets, personnages, décors et accessoires 3D en code pour le jeu Depht (DA depth map) — en priorité avec Blender piloté en Python (bpy, sans interface) pour le réalisme, ou avec le moteur Rust depht3d du dépôt (SDF, aperçus PNG/GIF, export .glb). Vérification dans le shader depth map du jeu (jeu/depthmap.js). À utiliser dès que Rémi demande un modèle 3D, un asset de jeu, un décor, un personnage, une texture, une animation, ou d'améliorer/corriger un modèle existant.
 ---
 
-# Modélisation 3D avec depht3d
+# Modélisation 3D pour Depht
+
+## Le jeu : DA depth map
+
+Depht est rendu entièrement en depth map : chaque pixel = sa distance à la caméra (clair = proche,
+noir = loin), avec un relief qui creuse les fissures et détache les contours (`jeu/depthmap.js`,
+modes pur / relief / lignes / thermique / brume). Conséquences pour les modèles :
+- **Les couleurs et textures ne se voient pas.** Tout le réalisme vient de la GÉOMÉTRIE : cassures,
+  éclats, cannelures, fibres d'écorce, cailloux au sol. Ne pas perdre de temps sur les matériaux.
+- Le détail utile va de 1 cm à 1 m. En dessous, il disparaît (et coûte des triangles).
+- La silhouette sur fond noir est lue en premier : la soigner (branches fines, bords cassés).
+- Le sol vide est mort en depth map : toujours éparpiller cailloux, débris, irrégularités.
+
+## Quel outil ?
+
+Comparaison mesurée sur la même scène : `docs/comparaison_blender.md`.
+- **Blender (bpy) par défaut** pour tout ce qui doit être réaliste : roches, ruines, arbres, décors,
+  props. Bien meilleur (fractures par plans, Skin, Remesh, Decimate, copies partagées, Cycles).
+- **depht3d** pour les formes organiques douces (créatures en SDF), les tests rapides, ou les
+  animations simples déjà décrites plus bas.
+
+### Blender en code
+
+Installation (Python 3.13) : `python3 -m venv .venv && .venv/bin/pip install bpy==5.3.1`
+(`import bpy` AVANT `import bmesh`). Pas de carte graphique nécessaire : Cycles tourne sur CPU,
+EEVEE ne marche pas sans GPU. Modèle de référence : `blender/ruines.py` ; y reprendre les outils :
+- `fracturer(bm, coupes, graine, portee)` : coupes planes aléatoires + rebouchage = cassure nette.
+  Deux passes : grosses coupes (portee 0.45) puis éclats d'arêtes (portee 0.07).
+- `finir_pierre(o, voxel, grain, ondulation, graine, fissures)` : Remesh voxel, émoussé, érosion
+  (DISTORTED_NOISE) et grain (STUCCI). Éviter Voronoi en déplacement : effet matelassé, peu naturel.
+- Arbres : squelette sommets/arêtes + modificateur Skin + Subsurf, fibres d'écorce avec un Empty
+  étiré comme coordonnées de texture.
+- Blocs taillés : cube + `bmesh.ops.bevel` + 5 petites fractures + `finir_pierre`.
+- Éparpillement : quelques modèles de cailloux, puis des objets qui PARTAGENT le même maillage.
+- `figer(o)` applique les modificateurs sans contexte d'interface.
+- Repère : un point du jeu (x, y, z) est (x, -z, y) dans Blender ; l'export glTF remet Y en haut.
+- Sorties : `--rendu` (Cycles, vérifier les albédos en valeurs linéaires 0.05–0.3 et la lumière),
+  `--gros-plans` (juger le détail), `--jeu` (Decimate par famille d'objet, puis
+  `npx gltfpack@0.22.0 -i out/x_jeu.glb -o jeu/assets/x.glb -cc` : ~5× plus léger ; les noms d'objets
+  sont perdus).
+- Vérifier TOUJOURS dans la DA du jeu : servir `jeu/` (`python3 -m http.server`) et ouvrir
+  `comparaison.html?f=<glb>&mode=relief` avec Playwright (Chromium, `--use-angle=swiftshader`).
+
+## Modèles depht3d (Rust)
 
 Le moteur est dans `src/` (crate `depht3d`). Chaque modèle est un petit programme dans
 `examples/<nom>.rs`. On ne modélise jamais « à l'aveugle » : on rend, on regarde, on corrige.
@@ -125,6 +168,7 @@ racine. `.empty(nom, parent, pos)` crée un groupe sans maillage.
 
 - `examples/champignon.rs` : SDF, unions douces, taches placées en spirale dorée, bruit, îlot.
 - `examples/arbre_lowpoly.rs` : maillages, `flat()`, `jitter`, coloration par normale, plusieurs parties.
+- `examples/ruines.rs` : même scène que `blender/ruines.py`, pour comparer.
 - `examples/maison.rs` : textures (briques, tuiles, bois, pavés, herbe), vitres émissives, porte animée.
 - `examples/robot.rs` : pièces articulées en métal, animations marche + salut.
 - `examples/creature.rs` : SDF + squelette à poids automatiques, animations marche + coucou.

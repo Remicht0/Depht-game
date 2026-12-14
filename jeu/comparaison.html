@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Comparaison depth map</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<script type="module">
+// Rend un .glb avec le shader du jeu depuis la caméra de référence.
+// ?f=fichier.glb&mode=relief
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DepthMapRenderer } from './depthmap.js';
+
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.05, 200);
+camera.position.set(0.3, 1.65, 6.5);
+camera.lookAt(0, 1.3, -3);
+const dm = new DepthMapRenderer(renderer, { mode: q.get('mode') || 'relief', grain: 0.0 });
+dm.setSize(innerWidth, innerHeight);
+const scene = new THREE.Scene();
+const t0 = performance.now();
+new GLTFLoader().load(q.get('f'), (g) => {
+  scene.add(g.scene);
+  let tris = 0;
+  g.scene.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+  dm.render(scene, camera, 0);
+  window.INFO = { tris, charge_ms: Math.round(performance.now() - t0) };
+}, undefined, (e) => { window.INFO = { erreur: String(e) }; });
+</script>
+</body>
+</html>

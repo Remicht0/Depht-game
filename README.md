@@ -1,3 +1,22 @@
+# Depht — jeu en depth map
+
+Le jeu est rendu entièrement en **depth map** : chaque pixel est sa distance à la caméra (clair =
+proche, noir = loin), avec un relief qui fait ressortir fissures et contours.
+
+![prototype](docs/jeu_prototype.png)
+
+- **Prototype jouable** : `jeu/` (Three.js, aucune compilation). `cd jeu && python3 -m http.server`,
+  puis ouvrir http://localhost:8000. ZQSD/flèches + souris, Maj pour courir, 1–5 pour changer de rendu.
+  Sur téléphone : moitié gauche pour avancer, moitié droite pour regarder.
+- **Shader de la DA** : `jeu/depthmap.js` (5 variantes, ci-dessous).
+- **Modèles** : écrits en code avec Blender (`blender/`) ou le moteur maison depht3d (`src/`).
+  Comparaison des deux : [docs/comparaison_blender.md](docs/comparaison_blender.md) — Blender gagne
+  pour le réalisme.
+
+![variantes de DA](docs/planche_da.png)
+
+---
+
 # depht3d — modélisation 3D en code (Rust)
 
 Un petit moteur pour créer des modèles 3D de jeu **en écrivant du code**, sans Blender et sans crédits :

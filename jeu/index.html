@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Depht — prototype</title>
+<meta name="claude:search" content="Prototype jouable d'un jeu d'exploration à la première personne rendu entièrement en depth map : ruines antiques, rochers, colonnes brisées et arbre mort en niveaux de gris selon la distance. On se déplace au clavier et à la souris ou au doigt, et on change de rendu (pur, relief, lignes, thermique, brume).">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; }
+  canvas { display: block; }
+  .hud { position: fixed; color: #e8e8e8; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; mix-blend-mode: difference; }
+  #titre { top: 18px; left: 20px; font-size: 13px; letter-spacing: .4em; }
+  #mode { top: 38px; left: 20px; opacity: .6; }
+  #info { left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 13px; opacity: .85; text-align: center; transition: opacity .4s; }
+  #aide { bottom: 18px; left: 20px; opacity: .45; }
+  #suivant { mix-blend-mode: difference; position: fixed; top: 14px; right: 16px; pointer-events: auto; background: none; color: #ddd; border: 1px solid #ddd5; font: inherit; font: 11px ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; padding: 8px 12px; border-radius: 2px; cursor: pointer; }
+  #viseur { left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; background: #fff; border-radius: 50%; opacity: 0; }
+  body.joue #info { opacity: 0; }
+  body.joue #viseur { opacity: .5; }
+  @media (pointer: coarse) { #aide .clavier { display: none; } }
+  @media (pointer: fine) { #aide .tactile { display: none; } }
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<div class="hud" id="titre">Depht</div>
+<div class="hud" id="mode"></div>
+<div class="hud" id="info">Chargement…</div>
+<div class="hud" id="viseur"></div>
+<div class="hud" id="aide">
+  <span class="clavier">ZQSD / flèches · souris · Maj pour courir · 1–5 : rendu · Échap pour sortir</span>
+  <span class="tactile">Gauche : avancer · Droite : regarder</span>
+</div>
+<button id="suivant">Rendu suivant</button>
+<script type="module" src="./jeu.js"></script>
+</body>
+</html>
