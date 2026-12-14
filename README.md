@@ -1,12 +1,13 @@
 # Depht — jeu en depth map
 
-Le jeu est rendu entièrement en **depth map** : chaque pixel est sa distance à la caméra (clair =
-proche, noir = loin), avec un relief qui fait ressortir fissures et contours.
+Le jeu est rendu entièrement en **depth map** : chaque pixel est coloré selon sa distance à la
+caméra. La DA retenue est le rendu **thermique** : ce qui est proche « chauffe » en orange et rouge,
+le lointain se fond dans un bleu nuit. Un relief fait ressortir fissures et contours.
 
 ![prototype](docs/jeu_prototype.png)
 
 - **Prototype jouable** : `jeu/` (Three.js, aucune compilation). `cd jeu && python3 -m http.server`,
-  puis ouvrir http://localhost:8000. ZQSD/flèches + souris, Maj pour courir, 1–5 pour changer de rendu.
+  puis ouvrir http://localhost:8000. ZQSD/flèches + souris, Maj pour courir, 1–5 pour changer de rendu (4 = thermique, par défaut).
   Sur téléphone : moitié gauche pour avancer, moitié droite pour regarder.
 - **Shader de la DA** : `jeu/depthmap.js` (5 variantes, ci-dessous).
 - **Modèles** : écrits en code avec Blender (`blender/`) ou le moteur maison depht3d (`src/`).

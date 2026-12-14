@@ -14,7 +14,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 document.body.appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 80);
 camera.rotation.order = 'YXZ';
-const dm = new DepthMapRenderer(renderer, { mode: 'relief', near: 0.4, far: 28 });
+const dm = new DepthMapRenderer(renderer, { mode: 'thermique', near: 0.4, far: 28 });
 const scene = new THREE.Scene();
 
 function taille() {
@@ -172,12 +172,13 @@ const nomMode = document.getElementById('mode');
 function changerMode(m) {
   dm.mode = m;
   nomMode.textContent = `${MODES.indexOf(m) + 1} · ${m}`;
+  document.body.classList.toggle('thermique', m === 'thermique');
 }
 document.getElementById('suivant').addEventListener('click', (e) => {
   e.stopPropagation();
   changerMode(MODES[(MODES.indexOf(dm.mode) + 1) % MODES.length]);
 });
-changerMode('relief');
+changerMode('thermique');
 
 // ---------- boucle ----------
 const horloge = new THREE.Clock();

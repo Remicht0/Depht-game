@@ -4,16 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Depht — prototype</title>
-<meta name="claude:search" content="Prototype jouable d'un jeu d'exploration à la première personne rendu entièrement en depth map : ruines antiques, rochers, colonnes brisées et arbre mort en niveaux de gris selon la distance. On se déplace au clavier et à la souris ou au doigt, et on change de rendu (pur, relief, lignes, thermique, brume).">
+<meta name="claude:search" content="Prototype jouable d'un jeu d'exploration à la première personne rendu entièrement en depth map : ruines antiques, rochers, colonnes brisées et arbre mort en niveaux de gris selon la distance. On se déplace au clavier et à la souris ou au doigt, et le rendu par défaut imite une caméra thermique (proche rouge, loin bleu nuit), avec quatre autres rendus (pur, relief, lignes, brume).">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; }
   canvas { display: block; }
-  .hud { position: fixed; color: #e8e8e8; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; mix-blend-mode: difference; }
-  #titre { top: 18px; left: 20px; font-size: 13px; letter-spacing: .4em; }
-  #mode { top: 38px; left: 20px; opacity: .6; }
-  #info { left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 13px; opacity: .85; text-align: center; transition: opacity .4s; }
-  #aide { bottom: 18px; left: 20px; opacity: .45; }
-  #suivant { mix-blend-mode: difference; position: fixed; top: 14px; right: 16px; pointer-events: auto; background: none; color: #ddd; border: 1px solid #ddd5; font: inherit; font: 11px ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; padding: 8px 12px; border-radius: 2px; cursor: pointer; }
+  .hud { position: fixed; color: #fff; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+  #titre { bottom: 58px; left: 20px; font-size: 14px; letter-spacing: .4em; }
+  #mode { bottom: 40px; left: 20px; opacity: .8; }
+  #info { left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 13px; text-align: center; transition: opacity .4s; }
+  #aide { bottom: 16px; left: 20px; opacity: .7; }
+  #suivant { position: fixed; top: 14px; right: 16px; pointer-events: auto; background: #0008; color: #fff; border: 1px solid #fff6; font: 11px ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; padding: 10px 14px; border-radius: 2px; cursor: pointer; }
+  #echelle { top: 50%; right: 22px; transform: translateY(-50%); display: none; flex-direction: column; align-items: center; gap: 6px; font-size: 10px; opacity: .85; }
+  #echelle i { width: 8px; height: 34vh; border: 1px solid #fff8; background: linear-gradient(#9a0e00, #f55e17 17%, #f6c52a 34%, #8efb53 50%, #2fe6ab 67%, #3392f7 84%, #3d296e); }
+  body.thermique #echelle { display: flex; }
   #viseur { left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; background: #fff; border-radius: 50%; opacity: 0; }
   body.joue #info { opacity: 0; }
   body.joue #viseur { opacity: .5; }
@@ -27,6 +30,7 @@
 <div class="hud" id="mode"></div>
 <div class="hud" id="info">Chargement…</div>
 <div class="hud" id="viseur"></div>
+<div class="hud" id="echelle"><span>Proche</span><i></i><span>Loin</span></div>
 <div class="hud" id="aide">
   <span class="clavier">ZQSD / flèches · souris · Maj pour courir · 1–5 : rendu · Échap pour sortir</span>
   <span class="tactile">Gauche : avancer · Droite : regarder</span>

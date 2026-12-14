@@ -7,9 +7,11 @@ description: Modéliser, texturer et animer des objets, personnages, décors et 
 
 ## Le jeu : DA depth map
 
-Depht est rendu entièrement en depth map : chaque pixel = sa distance à la caméra (clair = proche,
-noir = loin), avec un relief qui creuse les fissures et détache les contours (`jeu/depthmap.js`,
-modes pur / relief / lignes / thermique / brume). Conséquences pour les modèles :
+Depht est rendu entièrement en depth map : chaque pixel = sa distance à la caméra, avec un relief
+qui creuse les fissures et détache les contours (`jeu/depthmap.js`). **DA choisie par Rémi : le mode
+« thermique »** (palette turbo : proche = rouge/orange, loin = bleu nuit fondu dans un ciel presque
+noir, lignes de capteur). Les autres modes (pur, relief, lignes, brume) restent en option.
+Conséquences pour les modèles :
 - **Les couleurs et textures ne se voient pas.** Tout le réalisme vient de la GÉOMÉTRIE : cassures,
   éclats, cannelures, fibres d'écorce, cailloux au sol. Ne pas perdre de temps sur les matériaux.
 - Le détail utile va de 1 cm à 1 m. En dessous, il disparaît (et coûte des triangles).
@@ -44,7 +46,7 @@ EEVEE ne marche pas sans GPU. Modèle de référence : `blender/ruines.py` ; y r
   `npx gltfpack@0.22.0 -i out/x_jeu.glb -o jeu/assets/x.glb -cc` : ~5× plus léger ; les noms d'objets
   sont perdus).
 - Vérifier TOUJOURS dans la DA du jeu : servir `jeu/` (`python3 -m http.server`) et ouvrir
-  `comparaison.html?f=<glb>&mode=relief` avec Playwright (Chromium, `--use-angle=swiftshader`).
+  `comparaison.html?f=<glb>&mode=thermique` avec Playwright (Chromium, `--use-angle=swiftshader`).
 
 ## Modèles depht3d (Rust)
 

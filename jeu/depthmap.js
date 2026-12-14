@@ -99,7 +99,15 @@ void main() {
 
   vec3 c;
   if (uMode == 3) {
-    c = fond ? vec3(0.02, 0.0, 0.05) : turbo(0.06 + 0.9 * pow(g, 0.6) + 0.08 * relief);
+    // caméra thermique : proche = rouge, loin = bleu nuit qui se fond dans le ciel
+    vec3 nuit = vec3(0.015, 0.0, 0.035);
+    if (fond) c = nuit;
+    else {
+      c = turbo(0.03 + 0.92 * pow(g, 0.65) + 0.04 * relief);
+      c *= clamp(1.0 + 0.25 * relief, 0.7, 1.25);
+      c = mix(nuit, c, smoothstep(0.0, 0.07, g));
+    }
+    c *= 0.96 + 0.04 * step(1.0, mod(gl_FragCoord.y, 3.0)); // lignes de capteur
   } else if (uMode == 4) {
     float b = fond ? 1.0 : 1.0 - g;
     b = clamp(b - 0.22 * relief * (1.0 - b * 0.5), 0.0, 1.0);
