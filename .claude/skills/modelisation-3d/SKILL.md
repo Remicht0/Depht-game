@@ -10,7 +10,7 @@ description: Modéliser, texturer et animer des objets, personnages, décors et 
 Depht est rendu entièrement en depth map : chaque pixel = sa distance à la caméra, avec un relief
 qui creuse les fissures et détache les contours (`jeu/depthmap.js`). **DA choisie par Rémi : le mode
 « thermique »** (palette turbo : proche = rouge/orange, loin = bleu nuit fondu dans un ciel presque
-noir, lignes de capteur). Les autres modes (pur, relief, lignes, brume) restent en option.
+noir, dégradé lisse SANS relief : les formes se lisent par la distance seule, donc silhouettes et volumes doivent être francs). Les autres modes (pur, relief, lignes, brume) restent en option.
 Conséquences pour les modèles :
 - **Les couleurs et textures ne se voient pas.** Tout le réalisme vient de la GÉOMÉTRIE : cassures,
   éclats, cannelures, fibres d'écorce, cailloux au sol. Ne pas perdre de temps sur les matériaux.

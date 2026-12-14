@@ -75,8 +75,7 @@ vec3 turbo(float x) {
 vec3 couleur(float d, float g, float relief) {
   if (uMode == 3) {
     // caméra thermique : proche = rouge, loin = bleu nuit qui se fond dans le ciel
-    vec3 c = turbo(0.03 + 0.92 * pow(g, 0.65) + 0.03 * relief);
-    c *= clamp(1.0 + 0.2 * relief, 0.75, 1.2);
+    vec3 c = turbo(0.03 + 0.92 * pow(g, 0.65));
     return mix(vec3(0.015, 0.0, 0.035), c, smoothstep(0.0, 0.07, g));
   }
   if (uMode == 4) return vec3(clamp(1.0 - g - 0.2 * relief * (0.5 + g * 0.5), 0.0, 1.0));
@@ -101,7 +100,8 @@ void main() {
     // Relief : compare la distance à la moyenne autour (unsharp masking du depth buffer),
     // à deux échelles, écarts bornés contre les halos. Motif d'échantillons fixe : pas de bruit.
     float relief = 0.0;
-    if (uRelief > 0.0) {
+    // « pur » et « thermique » : dégradé de distance seul, parfaitement lisse (pas de relief)
+    if (uRelief > 0.0 && uMode != 0 && uMode != 3) {
       float pix = uTaille.y / d;
       float borne = 0.25 + 0.03 * d;
       float fin = 0.0, large = 0.0;

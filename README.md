@@ -2,7 +2,7 @@
 
 Le jeu est rendu entièrement en **depth map** : chaque pixel est coloré selon sa distance à la
 caméra. La DA retenue est le rendu **thermique** : ce qui est proche « chauffe » en orange et rouge,
-le lointain se fond dans un bleu nuit. Un relief fait ressortir fissures et contours.
+le lointain se fond dans un bleu nuit, en dégradé parfaitement lisse (sans relief).
 
 ![prototype](docs/jeu_prototype.png)
 
