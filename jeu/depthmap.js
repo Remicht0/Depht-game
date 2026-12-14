@@ -47,9 +47,10 @@ uniform float uNear, uFar, uCourbe, uRelief, uRayon, uTemps, uGrain;
 uniform int uMode;
 varying vec2 vUv;
 
+// Avec l'anticrénelage, un pixel de bord mélange objet et ciel : a = part couverte, r = distance × a.
 float distA(vec2 uv) {
   vec4 s = texture2D(tDist, uv);
-  return s.a > 0.5 ? s.r : uFar * 4.0;
+  return s.a > 0.02 ? s.r / s.a : uFar * 4.0;
 }
 // distance -> gris : « profondeur inverse » douce, comme les depth maps d'IA
 float gris(float d) {
@@ -71,60 +72,55 @@ vec3 turbo(float x) {
   return vec3(dot(v4, kR) + dot(v2, kR2), dot(v4, kG) + dot(v2, kG2), dot(v4, kB) + dot(v2, kB2));
 }
 
-void main() {
-  vec4 s = texture2D(tDist, vUv);
-  bool fond = s.a < 0.5;
-  float d = fond ? uFar * 4.0 : s.r;
-  float g = fond ? 0.0 : gris(d);
-
-  // Relief : compare la distance à la moyenne autour (unsharp masking du depth buffer),
-  // à deux échelles : fine (détails de surface) et moyenne (formes), écarts bornés pour éviter les halos.
-  float relief = 0.0;
-  if (!fond && uRelief > 0.0) {
-    float rot = hash(floor(gl_FragCoord.xy / 1.0)) * 6.2832;
-    float pix = uTaille.y / d;
-    float borne = 0.25 + 0.03 * d;
-    float fin = 0.0, large = 0.0;
-    for (int i = 0; i < 8; i++) {
-      float a = float(i) * 2.39996 + rot;
-      float k = sqrt((float(i) + 0.5) / 8.0);
-      vec2 o = vec2(cos(a), sin(a)) * k / uTaille;
-      fin += clamp(distA(vUv + o * clamp(0.05 * pix, 1.5, 12.0)), d - borne * 0.3, d + borne * 0.3);
-      large += clamp(distA(vUv + o * clamp(uRayon * pix, 3.0, 40.0)), d - borne, d + borne);
-    }
-    fin = (fin / 8.0 - d) / (0.006 + d * 0.003);
-    large = (large / 8.0 - d) / borne;
-    relief = clamp(0.6 * fin + 0.9 * large, -1.0, 1.0);
-  }
-
-  vec3 c;
+vec3 couleur(float d, float g, float relief) {
   if (uMode == 3) {
     // caméra thermique : proche = rouge, loin = bleu nuit qui se fond dans le ciel
-    vec3 nuit = vec3(0.015, 0.0, 0.035);
-    if (fond) c = nuit;
-    else {
-      c = turbo(0.03 + 0.92 * pow(g, 0.65) + 0.04 * relief);
-      c *= clamp(1.0 + 0.25 * relief, 0.7, 1.25);
-      c = mix(nuit, c, smoothstep(0.0, 0.07, g));
-    }
-    c *= 0.96 + 0.04 * step(1.0, mod(gl_FragCoord.y, 3.0)); // lignes de capteur
-  } else if (uMode == 4) {
-    float b = fond ? 1.0 : 1.0 - g;
-    b = clamp(b - 0.22 * relief * (1.0 - b * 0.5), 0.0, 1.0);
-    c = vec3(b);
-  } else {
-    float v = g;
-    if (uMode >= 1) v = clamp(v + uRelief * 0.3 * relief * (0.25 + v), 0.0, 1.0);
-    if (uMode == 2 && !fond) {
-      float t = d / 0.5;
-      float l = abs(fract(t + 0.5) - 0.5) / max(fwidth(t), 1e-4);
-      v = mix(v, min(1.0, v * 1.6 + 0.08), (1.0 - smoothstep(0.0, 1.2, l)) * 0.7);
-    }
-    c = vec3(v);
+    vec3 c = turbo(0.03 + 0.92 * pow(g, 0.65) + 0.03 * relief);
+    c *= clamp(1.0 + 0.2 * relief, 0.75, 1.2);
+    return mix(vec3(0.015, 0.0, 0.035), c, smoothstep(0.0, 0.07, g));
   }
-  // grain de film + tramage (évite les bandes dans les dégradés)
-  float n = hash(gl_FragCoord.xy + fract(uTemps) * 91.7) - 0.5;
-  c += n * (uGrain + 1.5 / 255.0);
+  if (uMode == 4) return vec3(clamp(1.0 - g - 0.2 * relief * (0.5 + g * 0.5), 0.0, 1.0));
+  float v = g;
+  if (uMode >= 1) v = clamp(v + uRelief * 0.3 * relief * (0.25 + v), 0.0, 1.0);
+  if (uMode == 2) {
+    float t = d / 0.5;
+    float l = abs(fract(t + 0.5) - 0.5) / max(fwidth(t), 1e-4);
+    v = mix(v, min(1.0, v * 1.6 + 0.08), (1.0 - smoothstep(0.0, 1.2, l)) * 0.7);
+  }
+  return vec3(v);
+}
+
+void main() {
+  vec4 s = texture2D(tDist, vUv);
+  float couverture = clamp(s.a, 0.0, 1.0);
+  vec3 ciel = uMode == 4 ? vec3(1.0) : (uMode == 3 ? vec3(0.015, 0.0, 0.035) : vec3(0.0));
+  vec3 c = ciel;
+  if (couverture > 0.02) {
+    float d = s.r / couverture;
+    float g = gris(d);
+    // Relief : compare la distance à la moyenne autour (unsharp masking du depth buffer),
+    // à deux échelles, écarts bornés contre les halos. Motif d'échantillons fixe : pas de bruit.
+    float relief = 0.0;
+    if (uRelief > 0.0) {
+      float pix = uTaille.y / d;
+      float borne = 0.25 + 0.03 * d;
+      float fin = 0.0, large = 0.0;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.39996;
+        float k = sqrt((float(i) + 0.5) / 12.0);
+        vec2 o = vec2(cos(a), sin(a)) * k / uTaille;
+        fin += clamp(distA(vUv + o * clamp(0.06 * pix, 2.0, 14.0)), d - borne * 0.3, d + borne * 0.3);
+        large += clamp(distA(vUv + o * clamp(uRayon * pix, 3.0, 40.0)), d - borne, d + borne);
+      }
+      fin = (fin / 12.0 - d) / (0.008 + d * 0.004);
+      large = (large / 12.0 - d) / borne;
+      relief = clamp(0.35 * fin + 0.9 * large, -1.0, 1.0);
+    }
+    c = mix(ciel, couleur(d, g, relief), couverture);
+  }
+  // grain optionnel (0 par défaut) + tramage fixe invisible contre les bandes de dégradé
+  float n = hash(gl_FragCoord.xy) - 0.5;
+  c += n * (uGrain + 1.0 / 255.0);
   // vignette douce
   vec2 q = vUv - 0.5;
   c *= 1.0 - dot(q, q) * 0.35;
@@ -135,9 +131,19 @@ export class DepthMapRenderer {
   constructor(renderer, options = {}) {
     this.renderer = renderer;
     this.materiau = new THREE.ShaderMaterial({ vertexShader: vertexDistance, fragmentShader: fragmentDistance, side: THREE.DoubleSide });
-    const type = renderer.extensions.has('EXT_color_buffer_float') ? THREE.FloatType : THREE.HalfFloatType;
-    this.cible = new THREE.WebGLRenderTarget(1, 1, { type, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    this.cible.samples = 0;
+    // Distances en flottants 32 bits si possible, avec anticrénelage MSAA si la carte le permet.
+    const gl = renderer.getContext();
+    const f32 = renderer.extensions.has('EXT_color_buffer_float');
+    const type = f32 ? THREE.FloatType : THREE.HalfFloatType;
+    let msaa = 0;
+    try {
+      const fmt = f32 ? gl.RGBA32F : gl.RGBA16F;
+      const choix = gl.getInternalformatParameter(gl.RENDERBUFFER, fmt, gl.SAMPLES) || [];
+      msaa = Math.min(options.msaa ?? 4, Math.max(0, ...choix));
+    } catch (e) { msaa = 0; }
+    const filtre = renderer.extensions.has(f32 ? 'OES_texture_float_linear' : 'OES_texture_half_float_linear') ? THREE.LinearFilter : THREE.NearestFilter;
+    this.cible = new THREE.WebGLRenderTarget(1, 1, { type, minFilter: filtre, magFilter: filtre, samples: msaa });
+    this.msaa = msaa;
     this.ecran = new THREE.ShaderMaterial({
       vertexShader: vertexEcran,
       fragmentShader: fragmentEcran,
@@ -152,7 +158,7 @@ export class DepthMapRenderer {
         uRelief: { value: options.relief ?? 1.0 },
         uRayon: { value: options.rayon ?? 0.25 },
         uTemps: { value: 0 },
-        uGrain: { value: options.grain ?? 0.025 },
+        uGrain: { value: options.grain ?? 0.0 },
         uMode: { value: MODES.indexOf(options.mode ?? 'relief') },
       },
     });
