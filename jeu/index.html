@@ -3,39 +3,126 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>Depht — prototype</title>
-<meta name="claude:search" content="Prototype jouable d'un jeu d'exploration à la première personne rendu entièrement en depth map : ruines antiques, rochers, colonnes brisées et arbre mort en niveaux de gris selon la distance. On se déplace au clavier et à la souris ou au doigt, et le rendu par défaut imite une caméra thermique (proche rouge, loin bleu nuit), avec quatre autres rendus (pur, relief, lignes, brume).">
+<title>Depht — La Vallée des Veilleurs</title>
+<meta name="claude:search" content="Jeu d'infiltration à la première personne rendu en depth map façon caméra thermique : dans une vallée de ruines la nuit, il faut rapporter cinq Noyaux brûlants à l'autel d'un temple sans se faire attraper par les Veilleurs, des créatures animées qui voient la chaleur. Sonar qui révèle la vallée mais attire les monstres, saut, course, accroupi, statues qui bougent quand on ne les regarde pas, portail final, sons générés en code.">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; }
+  html, body { margin: 0; height: 100%; background: #04000a; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
   canvas { display: block; }
-  .hud { position: fixed; color: #fff; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; text-shadow: 0 0 4px #000, 0 0 2px #000; }
-  #titre { bottom: 58px; left: 20px; font-size: 14px; letter-spacing: .4em; }
-  #mode { bottom: 40px; left: 20px; opacity: .8; }
-  #info { left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 13px; text-align: center; transition: opacity .4s; }
-  #aide { bottom: 16px; left: 20px; opacity: .7; }
-  #suivant { position: fixed; top: 14px; right: 16px; pointer-events: auto; background: #0008; color: #fff; border: 1px solid #fff6; font: 11px ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; padding: 10px 14px; border-radius: 2px; cursor: pointer; }
-  #echelle { top: 50%; right: 22px; transform: translateY(-50%); display: none; flex-direction: column; align-items: center; gap: 6px; font-size: 10px; opacity: .85; }
-  #echelle i { width: 8px; height: 34vh; border: 1px solid #fff8; background: linear-gradient(#9a0e00, #f55e17 17%, #f6c52a 34%, #8efb53 50%, #2fe6ab 67%, #3392f7 84%, #3d296e); }
+  body { color: #fff; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; }
+  .hud { position: fixed; pointer-events: none; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+  .hud, .ecran { opacity: 0; transition: opacity .35s; }
+  body.joue .hud { opacity: 1; }
+  #info { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); text-transform: uppercase; letter-spacing: .2em; }
+  #objectif { top: 16px; left: 18px; }
+  #objectif b { letter-spacing: .25em; text-transform: uppercase; margin-right: 6px; }
+  #objectif span { opacity: .75; }
+  #objectif .chaud { color: #ffb37a; opacity: 1; }
+  #sonar { top: 16px; right: 18px; text-transform: uppercase; letter-spacing: .25em; display: flex; gap: 6px; align-items: center; }
+  #sonar i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid #9fe3ff; }
+  #sonar i.plein { background: #9fe3ff; box-shadow: 0 0 8px #9fe3ff; }
+  #endurance { bottom: 26px; left: 50%; width: 160px; height: 3px; margin-left: -80px; background: #fff3; }
+  #endurance::after { content: ''; position: absolute; inset: 0; width: calc(var(--n, 1) * 100%); background: #fff; }
+  body.joue #endurance.pleine { opacity: 0; }
+  #oeil { top: 14px; left: 50%; width: 46px; height: 22px; margin-left: -23px; border: 1.5px solid #fff9; border-radius: 50% / 50%; overflow: hidden; }
+  #oeil::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%;
+    background: #fff; transform: scale(calc(0.15 + var(--n, 0) * 0.9)); opacity: calc(0.2 + var(--n, 0)); transition: background .3s; }
+  #oeil.chasse { border-color: #ff4a3a; }
+  #oeil.chasse::after { background: #ff4a3a; }
+  #viseur { left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; background: #fff; border-radius: 50%; }
+  body.joue #viseur { opacity: .45; }
+  #message { left: 50%; top: 64%; transform: translateX(-50%); text-align: center; font-size: 14px; letter-spacing: .12em; max-width: 80vw; }
+  #message:not(.visible) { opacity: 0 !important; }
+  #mode { bottom: 14px; left: 18px; text-transform: uppercase; font-size: 10px; letter-spacing: .2em; }
+  body.joue #mode { opacity: .5; }
+  #accroupi { bottom: 38px; left: 50%; transform: translateX(-50%); font-size: 10px; letter-spacing: .3em; text-transform: uppercase; }
+  body:not(.accroupi) #accroupi { display: none; }
+  #echelle { top: 50%; right: 22px; transform: translateY(-50%); flex-direction: column; align-items: center; gap: 6px; font-size: 9px; display: none; text-transform: uppercase; }
+  #echelle i { width: 6px; height: 28vh; border: 1px solid #fff6; background: linear-gradient(#9a0e00, #f55e17 17%, #f6c52a 34%, #8efb53 50%, #2fe6ab 67%, #3392f7 84%, #3d296e); }
   body.thermique #echelle { display: flex; }
-  #viseur { left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; background: #fff; border-radius: 50%; opacity: 0; }
-  body.joue #info { opacity: 0; }
-  body.joue #viseur { opacity: .5; }
-  @media (pointer: coarse) { #aide .clavier { display: none; } }
-  @media (pointer: fine) { #aide .tactile { display: none; } }
+  body.joue #echelle { opacity: .6; }
+  /* écrans */
+  .ecran { position: fixed; inset: 0; display: flex; overflow-y: auto; pointer-events: none;
+    background: radial-gradient(ellipse at center, #0b0414cc, #000000ee 75%); }
+  .ecran > .carte { margin: auto; }
+  .ecran.visible { opacity: 1; pointer-events: auto; }
+  .carte { max-width: 560px; padding: 28px; text-align: center; }
+  .carte h1 { font-size: 30px; letter-spacing: .55em; margin: 0 0 4px; font-weight: 600; padding-left: .55em; }
+  .carte h2 { font-size: 12px; letter-spacing: .4em; margin: 0 0 22px; font-weight: 400; text-transform: uppercase;
+    background: linear-gradient(90deg, #f55e17, #f6c52a, #8efb53, #3392f7); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .carte p { opacity: .85; margin: 0 0 12px; letter-spacing: .03em; }
+  .carte ul { list-style: none; padding: 0; margin: 18px 0; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 11px; opacity: .8; }
+  .carte ul b { text-align: right; font-weight: 600; }
+  .conseils { font-size: 11px; opacity: .65; }
+  .boutons { display: flex; gap: 10px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+  button { pointer-events: auto; background: #0008; color: #fff; border: 1px solid #fff7; font: inherit; font-size: 12px; letter-spacing: .25em; text-transform: uppercase; padding: 12px 22px; cursor: pointer; }
+  button.principal { background: #fff; color: #000; border-color: #fff; }
+  button:hover { border-color: #fff; }
+  #bilan b { color: #ffd27a; }
+  @media (max-height: 520px) {
+    .carte { padding: 14px; }
+    .carte h1 { font-size: 22px; }
+    .carte h2 { margin-bottom: 10px; }
+    .carte p { margin-bottom: 6px; font-size: 11px; }
+    .carte ul { display: none; }
+    .boutons { margin-top: 10px; }
+    button { padding: 9px 18px; }
+  }
+  /* tactile */
+  .tactile { display: none; }
+  #boutons-tactiles { display: none; }
+  @media (pointer: coarse) {
+    .clavier { display: none; }
+    .tactile { display: block; }
+    #boutons-tactiles { position: fixed; right: 16px; bottom: 18px; flex-direction: column; gap: 10px; }
+    body.joue #boutons-tactiles { display: flex; }
+    #boutons-tactiles button { width: 74px; height: 50px; padding: 0; font-size: 10px; letter-spacing: .15em; background: #0006; border-radius: 6px; }
+  }
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<div class="hud" id="titre">Depht</div>
-<div class="hud" id="mode"></div>
-<div class="hud" id="info">Chargement…</div>
+<div id="info">Chargement…</div>
+<div class="hud" id="objectif"></div>
+<div class="hud" id="sonar"></div>
+<div class="hud" id="oeil" title="Vigilance des Veilleurs"></div>
 <div class="hud" id="viseur"></div>
-<div class="hud" id="echelle"><span>Proche</span><i></i><span>Loin</span></div>
-<div class="hud" id="aide">
-  <span class="clavier">ZQSD / flèches · souris · Maj pour courir · 1–5 : rendu · Échap pour sortir</span>
-  <span class="tactile">Gauche : avancer · Droite : regarder</span>
-</div>
-<button id="suivant">Rendu suivant</button>
+<div class="hud" id="message"></div>
+<div class="hud pleine" id="endurance"></div>
+<div class="hud" id="accroupi">accroupi</div>
+<div class="hud" id="mode"></div>
+<div class="hud" id="echelle"><span>proche</span><i></i><span>loin</span></div>
+<div id="boutons-tactiles"><button id="b-sonar">Sonar</button><button id="b-saut">Saut</button><button id="b-accroupi">Accroupi</button></div>
+
+<div class="ecran" id="ecran-titre"><div class="carte">
+  <h1>DEPHT</h1>
+  <h2>La Vallée des Veilleurs</h2>
+  <p>La nuit, tu ne vois qu'à quelques mètres. Les Veilleurs, eux, voient la chaleur.</p>
+  <p>Rapporte les <b>5 Noyaux</b> à l'autel du temple pour rallumer le portail, puis fuis par l'arche.</p>
+  <ul class="clavier">
+    <b>ZQSD / flèches</b><span>se déplacer · souris : regarder</span>
+    <b>Maj</b><span>courir (bruyant, fatigue)</span>
+    <b>Espace</b><span>sauter (on grimpe ainsi la corniche)</span>
+    <b>C</b><span>s'accroupir : discret, vu de moins loin</span>
+    <b>E ou clic</b><span>sonar : révèle la vallée… et attire les Veilleurs</span>
+    <b>1 à 5 · M</b><span>changer de rendu · couper le son</span>
+  </ul>
+  <p class="tactile conseils">Pouce gauche : avancer (au bout : courir) · pouce droit : regarder · boutons à droite</p>
+  <p class="conseils">Chaque Noyau porté te rend plus chaud, donc visible de plus loin. Les statues ne bougent pas… tant que tu les regardes.</p>
+  <div class="boutons"><button class="principal" id="b-jouer">Jouer</button><button class="b-rendu">Rendu</button></div>
+</div></div>
+
+<div class="ecran" id="ecran-pause"><div class="carte">
+  <h1>PAUSE</h1>
+  <div class="boutons"><button class="principal" id="b-reprendre">Reprendre</button><button class="b-rendu">Rendu</button></div>
+</div></div>
+
+<div class="ecran" id="ecran-fin"><div class="carte">
+  <h1>LIBRE</h1>
+  <h2>Tu as fui la Vallée</h2>
+  <p id="bilan"></p>
+  <div class="boutons"><button class="principal" id="b-rejouer">Rejouer</button></div>
+</div></div>
+
 <script type="module" src="./jeu.js"></script>
 </body>
 </html>

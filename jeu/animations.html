@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Depht — animations du Veilleur</title>
+<style>html,body{margin:0;background:#000;overflow:hidden;color:#fff;font:13px system-ui,sans-serif}
+#ui{position:fixed;left:12px;top:10px;display:flex;gap:6px;flex-wrap:wrap}
+button{background:#fff1;color:#fff;border:1px solid #fff4;border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+button.actif{background:#fff;color:#000}</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<div id="ui"></div>
+<script type="module">
+// Visionneuse des animations du Veilleur, rendues avec le shader du jeu.
+// ?planche=1 : planche fixe (chaque clip à 6 instants), pour les tests automatiques.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { DepthMapRenderer } from './depthmap.js';
+
+const q = new URLSearchParams(location.search);
+const cases = [];
+const planche = q.has('planche');
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(planche ? 1 : Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.autoClear = false;
+document.body.appendChild(renderer.domElement);
+const dm = new DepthMapRenderer(renderer, { mode: q.get('mode') || 'thermique', near: 0.4, far: 12, courbe: 2 });
+const scene = new THREE.Scene();
+const sol = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2));
+scene.add(sol);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+const fichier = q.get('f') || 'assets/gardien.glb';
+const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(fichier);
+const veilleur = gltf.scene;
+veilleur.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; });
+scene.add(veilleur);
+const mixer = new THREE.AnimationMixer(veilleur);
+const clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
+window.INFO = { clips: gltf.animations.map((c) => `${c.name} ${c.duration.toFixed(2)} s`) };
+
+function vue(angle, dist = 5.2) {
+  camera.position.set(Math.sin(angle) * dist, 1.3, Math.cos(angle) * dist);
+  camera.lookAt(0, 1.05, 0);
+}
+
+if (planche) {
+  const noms = (q.get('clips') || 'attente,marche,course,attaque,cri').split(',');
+  const n = 6, W = innerWidth / n, H = innerHeight / noms.length;
+  renderer.setSize(W, H);
+  dm.setSize(W, H);
+  camera.aspect = W / H; camera.updateProjectionMatrix();
+  const angle = +(q.get('angle') || 1.2);
+  vue(angle);
+  for (const [j, nom] of noms.entries()) {
+    const action = mixer.clipAction(clips[nom]);
+    mixer.stopAllAction();
+    action.reset().play();
+    for (let i = 0; i < n; i++) {
+      mixer.setTime((clips[nom].duration * i) / n);
+      // le rendu va dans la cible du DepthMapRenderer puis sur l'écran : on le recopie dans la case
+      dm.render(scene, camera, 0);
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      c.getContext('2d').drawImage(renderer.domElement, 0, 0);
+      cases.push([c, i * W, j * H]);
+    }
+  }
+  const out = document.createElement('canvas');
+  out.width = innerWidth; out.height = innerHeight;
+  const g = out.getContext('2d');
+  for (const [c, x, y] of cases) g.drawImage(c, x, y);
+  g.fillStyle = '#fff'; g.font = '14px system-ui';
+  noms.forEach((nm, j) => g.fillText(nm, 8, j * H + 18));
+  renderer.domElement.remove();
+  document.body.appendChild(out);
+  window.PRET = true;
+} else {
+  dm.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  let courante = null, angle = 0.9;
+  const ui = document.getElementById('ui');
+  for (const nom of Object.keys(clips)) {
+    const bt = document.createElement('button');
+    bt.textContent = nom;
+    bt.onclick = () => {
+      const a = mixer.clipAction(clips[nom]);
+      a.reset().setLoop(['attaque', 'cri'].includes(nom) ? THREE.LoopPingPong : THREE.LoopRepeat).play();
+      if (courante && courante !== a) courante.crossFadeTo(a, 0.25, false);
+      courante = a;
+      for (const b of ui.children) b.classList.toggle('actif', b === bt);
+    };
+    ui.appendChild(bt);
+  }
+  ui.children[0]?.click();
+  addEventListener('pointermove', (e) => { if (e.buttons) angle -= e.movementX * 0.01; });
+  addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight); dm.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  });
+  const horloge = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    mixer.update(horloge.getDelta());
+    vue(angle);
+    dm.render(scene, camera, horloge.elapsedTime);
+  });
+  window.PRET = true;
+}
+</script>
+</body>
+</html>

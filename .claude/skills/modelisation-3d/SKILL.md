@@ -30,7 +30,7 @@ Comparaison mesurée sur la même scène : `docs/comparaison_blender.md`.
 
 Installation (Python 3.13) : `python3 -m venv .venv && .venv/bin/pip install bpy==5.3.1`
 (`import bpy` AVANT `import bmesh`). Pas de carte graphique nécessaire : Cycles tourne sur CPU,
-EEVEE ne marche pas sans GPU. Modèle de référence : `blender/ruines.py` ; y reprendre les outils :
+EEVEE ne marche pas sans GPU. Modèles de référence : `blender/vallee.py` (décor), `blender/gardien.py` (personnage). Les outils de base (repris dans `blender/outils.py`) :
 - `fracturer(bm, coupes, graine, portee)` : coupes planes aléatoires + rebouchage = cassure nette.
   Deux passes : grosses coupes (portee 0.45) puis éclats d'arêtes (portee 0.07).
 - `finir_pierre(o, voxel, grain, ondulation, graine, fissures)` : Remesh voxel, émoussé, érosion
@@ -47,6 +47,50 @@ EEVEE ne marche pas sans GPU. Modèle de référence : `blender/ruines.py` ; y r
   sont perdus).
 - Vérifier TOUJOURS dans la DA du jeu : servir `jeu/` (`python3 -m http.server`) et ouvrir
   `comparaison.html?f=<glb>&mode=thermique` avec Playwright (Chromium, `--use-angle=swiftshader`).
+
+### Boîte à outils commune et aperçus
+
+- `blender/outils.py` (`from outils import *`) : `vider`, `b(x,y,z)` (point du jeu → Blender),
+  `fbm`, `objet`, `depuis_bmesh`, `figer`, `lisse`, `deplacer`, `fracturer`, `finir_pierre`,
+  `rocher(nom, rayons, graine, coupes, voxel, dessus_plat)`, `bloc(...)`, `arbre(...)`,
+  `lier(o)` (copie qui partage le maillage), `tris`, `decimer(me, ratio)`,
+  `exporter(chemin, objets, animations)`. L'utiliser pour tout nouveau script.
+- `blender/apercu.py src.glb out.png [camx camy camz cx cy cz] [--spp N] [--ortho S]` : rendu
+  Cycles de n'importe quel .glb (caméra en coordonnées du jeu).
+- `jeu/animations.html?f=<glb>&mode=thermique&planche=1&clips=a,b` : planche des animations dans le
+  shader du jeu. `jeu/comparaison.html?f=<glb>&cam=px,py,pz,cx,cy,cz` : vue fixe d'un décor.
+
+### Personnage riggé et animé en code (modèle : `blender/gardien.py`)
+
+1. **Corps** : squelette de sommets/arêtes + Skin (rayons par sommet) + Subsurf, Remesh voxel puis
+   lissage correctif `use_only_smooth=True` (sinon avertissement de nombre de sommets) et Decimate
+   (~0.12 : la DA ne montre que les volumes). Griffes, cornes, épines : petits cônes rigides ajoutés
+   après, chacun lié à un seul os.
+2. **Os** : créés en `mode_set('EDIT')`. Nommer en français, côtés `_L`/`_R`.
+3. **Poids** : distance du sommet au segment de chaque os, divisée par l'épaisseur du membre ;
+   mélange seulement avec les os voisins de la même chaîne (sinon le bras tire sur le torse).
+4. **Poses** : écrire les rotations dans le repère du monde puis convertir en rotation locale :
+   `q_basis = Q_rest⁻¹ · q_parent⁻¹ · q · Q_rest`. Signe : +X penche vers l'avant (-Y Blender) un os
+   qui monte ; un bras qui pend avance avec une rotation X négative.
+5. **Jambes** : IK analytique à 2 os (pieds posés au sol, foulée et phase d'appui), le reste en FK.
+   Mesurer la vitesse réelle du pas (foulée / durée) et la noter : le jeu règle
+   `timeScale = vitesse / vitesse_du_clip`.
+6. **Export** : chaque clip dans une piste NLA, `export_animation_mode="NLA_TRACKS"`. Compresser avec
+   `gltfpack -cc -kn` (sans `-kn`, les noms des os et nœuds disparaissent).
+7. Vérifier les clips en planche (Cycles puis `animations.html`) : les poses trop amples
+   (dos cassé, tête retournée) sont l'erreur la plus fréquente.
+
+### Niveau jouable (modèle : `blender/vallee.py`)
+
+- Variantes de pierres partagées (`lier`) + décimation par famille : 1,2 M triangles affichés,
+  37 appels de dessin après `gltfpack -cc -mi` (instanciation).
+- **Carte des hauteurs** pour le jeu : lancer de rayons BVH vers le bas sur les objets solides
+  (grille 513², 12,5 cm), cylindres de collision pour troncs et statues, stockée en uint16 (mm,
+  +10 m) en base64 dans `jeu/assets/vallee.json` avec les points de gameplay. Le jeu
+  (`jeu/niveau.js`) s'en sert pour marcher, sauter et tester les lignes de vue.
+- Vérifier l'accès à pied (BFS sur la carte, pas < 0,6 m) à chaque objectif et le long des rondes.
+- **Chaleur** : dans le jeu, `objet.userData.chaleur = 0..1` rend un objet chaud quelle que soit sa
+  distance (gardiens 1, Noyaux, portail ; statues 0 pour qu'elles se confondent avec la pierre).
 
 ## Modèles depht3d (Rust)
 

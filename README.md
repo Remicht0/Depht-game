@@ -1,18 +1,95 @@
-# Depht — jeu en depth map
+# Depht — La Vallée des Veilleurs
 
-Le jeu est rendu entièrement en **depth map** : chaque pixel est coloré selon sa distance à la
-caméra. La DA retenue est le rendu **thermique** : ce qui est proche « chauffe » en orange et rouge,
-le lointain se fond dans un bleu nuit, en dégradé parfaitement lisse (sans relief).
+Un jeu d'infiltration en **depth map** : chaque pixel est coloré selon sa distance à la caméra.
+La DA est le rendu **thermique** : le proche « chauffe » en orange et rouge, le lointain se fond
+dans un bleu nuit, en dégradé lisse. Les êtres vivants et les objets magiques ont **leur propre
+chaleur** et brûlent à l'écran, même de loin.
 
-![prototype](docs/jeu_prototype.png)
+![le jeu](docs/jeu_vallee.png)
 
-- **Prototype jouable** : `jeu/` (Three.js, aucune compilation). `cd jeu && python3 -m http.server`,
-  puis ouvrir http://localhost:8000. ZQSD/flèches + souris, Maj pour courir, 1–5 pour changer de rendu (4 = thermique, par défaut).
-  Sur téléphone : moitié gauche pour avancer, moitié droite pour regarder.
-- **Shader de la DA** : `jeu/depthmap.js` (5 variantes, ci-dessous).
-- **Modèles** : écrits en code avec Blender (`blender/`) ou le moteur maison depht3d (`src/`).
-  Comparaison des deux : [docs/comparaison_blender.md](docs/comparaison_blender.md) — Blender gagne
-  pour le réalisme.
+**Jouer** : `cd jeu && python3 -m http.server`, puis ouvrir http://localhost:8000.
+
+## Le principe
+
+La nuit, ta vue ne porte qu'à une dizaine de mètres. Trouve les **5 Noyaux** cachés dans la vallée
+(on voit leur panache de chaleur monter au-dessus des ruines) et rapporte-les un par un sur l'**autel
+du temple**. Quand les 5 sont posés, le **portail** s'ouvre : il faut l'atteindre avant les gardiens.
+
+- **Les Veilleurs** (×2) patrouillent. Ils te voient dans un cône de 120° (de plus loin quand tu
+  portes un Noyau, de moins loin quand tu es accroupi) et entendent tes pas, tes sauts et ton sonar.
+  Patrouille → enquête (ils vont fouiller l'endroit du bruit) → cri d'alerte → chasse → attaque.
+- **Les statues** se réveillent quand tu prends le Noyau de leur jardin : elles n'avancent que
+  quand tu ne les regardes pas.
+- **Le sonar** (3 charges, une revient toutes les 9 s) envoie une onde qui révèle le relief à 40 m,
+  mais il s'entend de loin.
+- **Endurance** : courir la vide ; à bout de souffle, il faut marcher le temps de récupérer.
+- Se faire attraper : retour au départ, les Noyaux portés retournent à leur place.
+
+![sonar](docs/jeu_sonar.png)
+
+| Commande | Clavier / souris | Tactile |
+|---|---|---|
+| Se déplacer | ZQSD, WASD ou flèches | moitié gauche de l'écran |
+| Regarder | souris (clic pour capturer) | moitié droite |
+| Courir | Maj | pousser le joystick à fond |
+| Sauter | Espace | bouton ⤒ |
+| S'accroupir (silencieux) | C | bouton ⤓ |
+| Sonar | E, F ou clic | bouton ◉ |
+| Couper le son / rendu | M / 1 à 5 | — |
+
+## Comment c'est fait
+
+Tout est en code, sans asset téléchargé :
+
+- **Les modèles 3D** sont écrits en Python pour **Blender** (`blender/`, lancés avec Blender en
+  module Python) :
+  - `vallee.py` : vallée de 64 m (temple, colonnes cannelées, maison en ruine, arbres morts,
+    falaises, 920 rochers fracturés). Elle exporte aussi la carte des hauteurs (`vallee.json`)
+    utilisée pour les collisions et les lignes de vue.
+  - `gardien.py` : le Veilleur, avec squelette (30 os), poids de peau et 5 animations
+    (attente, marche, course, attaque, cri) faites en code, avec IK pour les pattes.
+  - `objets.py` : le Noyau.
+  - `apercu.py` : rendu Cycles de n'importe quel `.glb`.
+  - `outils.py` : la boîte à outils commune (pierre fracturée, rochers, blocs, export).
+- **Le jeu** est en Three.js, sans compilation (`jeu/`) :
+  - `depthmap.js` : le shader de rendu (distance, chaleur, sonar, vignette de danger).
+  - `gardiens.js` : l'IA des gardiens et des statues.
+  - `joueur.js` : déplacement, saut, accroupi, endurance, bruit.
+  - `niveau.js` : collisions sur la carte des hauteurs.
+  - `sons.js` : les sons, tous synthétisés avec Web Audio.
+  - `jeu.js` : la boucle de jeu.
+
+| Le Veilleur et ses animations (`jeu/animations.html`) | La vallée en rendu Blender Cycles |
+|---|---|
+| ![veilleur](docs/veilleur_animations.png) | ![vallée](docs/vallee_blender_cycles.png) |
+
+Pour régénérer les modèles :
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install bpy
+```
+
+```bash
+.venv/bin/python blender/vallee.py && .venv/bin/python blender/gardien.py && .venv/bin/python blender/objets.py
+```
+
+Les `.glb` arrivent dans `out/` (la carte `vallee.json` va directement dans `jeu/assets/`). On les
+compresse ensuite dans `jeu/assets/` avec gltfpack (`-kn` garde les noms des nœuds dont le jeu a besoin) :
+
+```bash
+npx -y gltfpack@0.22.0 -cc -mi -i out/vallee_brut.glb -o jeu/assets/vallee.glb
+```
+
+```bash
+npx -y gltfpack@0.22.0 -cc -kn -i out/gardien.glb -o jeu/assets/gardien.glb
+```
+
+```bash
+npx -y gltfpack@0.22.0 -kn -i out/noyau.glb -o jeu/assets/noyau.glb
+```
+
+Les 5 variantes de la DA (1 à 5 en jeu) sont dans `jeu/depthmap.js`. La comparaison avec le moteur
+maison est dans [docs/comparaison_blender.md](docs/comparaison_blender.md) : Blender gagne pour le réalisme.
 
 ![variantes de DA](docs/planche_da.png)
 
