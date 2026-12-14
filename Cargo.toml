@@ -6,7 +6,7 @@ description = "Moteur de modélisation 3D en code : SDF + maillages procéduraux
 
 [dependencies]
 glam = "0.29"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 serde_json = "1"
 
 [profile.dev]

@@ -1,20 +1,32 @@
 //! Maillages polygonaux : primitives (cube, cylindre, sphère, tour/lathe, extrusion…),
-//! transformations et style (lisse ou facettes « low poly »).
+//! transformations, style (lisse ou facettes « low poly ») et coordonnées de texture (UV).
 //!
 //! Conventions : Y vers le haut, unités en mètres, l'avant du modèle regarde +Z.
+//! UV à l'échelle du monde : 1 unité UV = 1 mètre (les textures se répètent chaque mètre).
 
 use crate::noise;
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use std::collections::HashMap;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Default, Debug)]
 pub struct Mesh {
     pub positions: Vec<Vec3>,
     pub normals: Vec<Vec3>,
-    /// Couleurs sRGB (0..1) par sommet.
+    /// Couleurs sRGB (0..1) par sommet. Elles teintent la texture (blanc = texture pure).
     pub colors: Vec<Vec3>,
+    pub uvs: Vec<Vec2>,
     pub indices: Vec<u32>,
+}
+
+/// UV par projection plane selon la direction `n` : l'image reste « debout »
+/// sur les faces verticales (v vers le bas, comme dans une image).
+pub fn planar_uv(p: Vec3, n: Vec3) -> Vec2 {
+    let n = n.normalize_or_zero();
+    let up_ref = if n.y.abs() > 0.9 { Vec3::NEG_Z } else { Vec3::Y };
+    let right = up_ref.cross(n).normalize_or_zero();
+    let up = n.cross(right);
+    Vec2::new(p.dot(right), -p.dot(up))
 }
 
 impl Mesh {
@@ -31,23 +43,27 @@ impl Mesh {
     }
 
     pub fn bounds(&self) -> (Vec3, Vec3) {
+        if self.positions.is_empty() {
+            return (Vec3::ZERO, Vec3::ZERO);
+        }
         let mut mn = Vec3::splat(f32::INFINITY);
         let mut mx = Vec3::splat(f32::NEG_INFINITY);
         for p in &self.positions {
             mn = mn.min(*p);
             mx = mx.max(*p);
         }
-        if self.positions.is_empty() {
-            (Vec3::ZERO, Vec3::ZERO)
-        } else {
-            (mn, mx)
-        }
+        (mn, mx)
     }
 
     pub fn push_vertex(&mut self, p: Vec3, n: Vec3, c: Vec3) -> u32 {
+        self.push_vertex_uv(p, n, c, Vec2::ZERO)
+    }
+
+    pub fn push_vertex_uv(&mut self, p: Vec3, n: Vec3, c: Vec3, uv: Vec2) -> u32 {
         self.positions.push(p);
         self.normals.push(n);
         self.colors.push(c);
+        self.uvs.push(uv);
         (self.positions.len() - 1) as u32
     }
 
@@ -58,11 +74,7 @@ impl Mesh {
     /// Ajoute le triangle (a, b, c) en choisissant l'ordre pour que sa face regarde `facing`.
     /// Les triangles dégénérés sont ignorés.
     pub fn push_triangle_facing(&mut self, a: u32, b: u32, c: u32, facing: Vec3) {
-        let (pa, pb, pc) = (
-            self.positions[a as usize],
-            self.positions[b as usize],
-            self.positions[c as usize],
-        );
+        let (pa, pb, pc) = (self.positions[a as usize], self.positions[b as usize], self.positions[c as usize]);
         let n = (pb - pa).cross(pc - pa);
         if n.length_squared() < 1e-14 {
             return;
@@ -74,7 +86,7 @@ impl Mesh {
         }
     }
 
-    /// Triangle à normale plate, orienté vers `facing`.
+    /// Triangle à normale plate, orienté vers `facing`, UV par projection plane.
     pub fn push_flat_triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, facing: Vec3, color: Vec3) {
         let (mut b, mut c) = (b, c);
         let mut n = (b - a).cross(c - a);
@@ -86,9 +98,9 @@ impl Mesh {
             n = -n;
         }
         let n = n.normalize();
-        let i = self.push_vertex(a, n, color);
-        self.push_vertex(b, n, color);
-        self.push_vertex(c, n, color);
+        let i = self.push_vertex_uv(a, n, color, planar_uv(a, n));
+        self.push_vertex_uv(b, n, color, planar_uv(b, n));
+        self.push_vertex_uv(c, n, color, planar_uv(c, n));
         self.push_triangle(i, i + 1, i + 2);
     }
 
@@ -97,12 +109,16 @@ impl Mesh {
         let n0 = (q[1] - q[0]).cross(q[2] - q[0]);
         let q = if n0.dot(facing) < 0.0 { [q[0], q[3], q[2], q[1]] } else { q };
         let n = (q[1] - q[0]).cross(q[2] - q[0]).normalize_or_zero();
-        let i = self.push_vertex(q[0], n, color);
+        let i = self.push_vertex_uv(q[0], n, color, planar_uv(q[0], n));
         for p in &q[1..] {
-            self.push_vertex(*p, n, color);
+            self.push_vertex_uv(*p, n, color, planar_uv(*p, n));
         }
         self.push_triangle(i, i + 1, i + 2);
         self.push_triangle(i, i + 2, i + 3);
+    }
+
+    fn fix_uvs(&mut self) {
+        self.uvs.resize(self.positions.len(), Vec2::ZERO);
     }
 
     // ------------------------------------------------------------------
@@ -110,10 +126,13 @@ impl Mesh {
     // ------------------------------------------------------------------
 
     pub fn merge(&mut self, other: &Mesh) {
+        self.fix_uvs();
         let off = self.positions.len() as u32;
         self.positions.extend_from_slice(&other.positions);
         self.normals.extend_from_slice(&other.normals);
         self.colors.extend_from_slice(&other.colors);
+        self.uvs.extend_from_slice(&other.uvs);
+        self.fix_uvs();
         self.indices.extend(other.indices.iter().map(|i| i + off));
     }
 
@@ -175,7 +194,8 @@ impl Mesh {
     // ------------------------------------------------------------------
 
     /// Style « low poly » : chaque triangle a sa propre normale (facettes visibles).
-    pub fn flat(self) -> Mesh {
+    pub fn flat(mut self) -> Mesh {
+        self.fix_uvs();
         let mut out = Mesh::new();
         for t in self.indices.chunks_exact(3) {
             let [a, b, c] = [t[0] as usize, t[1] as usize, t[2] as usize];
@@ -184,9 +204,9 @@ impl Mesh {
             if n == Vec3::ZERO {
                 continue;
             }
-            let i = out.push_vertex(pa, n, self.colors[a]);
-            out.push_vertex(pb, n, self.colors[b]);
-            out.push_vertex(pc, n, self.colors[c]);
+            let i = out.push_vertex_uv(pa, n, self.colors[a], self.uvs[a]);
+            out.push_vertex_uv(pb, n, self.colors[b], self.uvs[b]);
+            out.push_vertex_uv(pc, n, self.colors[c], self.uvs[c]);
             out.push_triangle(i, i + 1, i + 2);
         }
         out
@@ -248,6 +268,100 @@ impl Mesh {
     }
 
     // ------------------------------------------------------------------
+    // UV (coordonnées de texture)
+    // ------------------------------------------------------------------
+
+    /// UV par projection « boîte » (triplanaire) : chaque triangle est projeté selon
+    /// l'axe dominant de sa normale. Marche sur n'importe quelle forme (SDF, rochers…).
+    /// Les sommets aux coutures sont dupliqués, les normales sont conservées.
+    pub fn uv_box(self) -> Mesh {
+        let mut out = Mesh { indices: Vec::with_capacity(self.indices.len()), ..Mesh::default() };
+        let mut map: HashMap<(u32, u8), u32> = HashMap::new();
+        for t in self.indices.chunks_exact(3) {
+            let (pa, pb, pc) = (
+                self.positions[t[0] as usize],
+                self.positions[t[1] as usize],
+                self.positions[t[2] as usize],
+            );
+            let f = (pb - pa).cross(pc - pa);
+            let a = f.abs();
+            let (axis, s) = if a.x >= a.y && a.x >= a.z {
+                (0u8, f.x)
+            } else if a.y >= a.z {
+                (1, f.y)
+            } else {
+                (2, f.z)
+            };
+            let code = axis * 2 + (s < 0.0) as u8;
+            let mut dir = Vec3::ZERO;
+            dir[axis as usize] = if s < 0.0 { -1.0 } else { 1.0 };
+            for &vi in t {
+                let ni = match map.get(&(vi, code)) {
+                    Some(&ni) => ni,
+                    None => {
+                        let v = vi as usize;
+                        let p = self.positions[v];
+                        let ni = out.push_vertex_uv(p, self.normals[v], self.colors[v], planar_uv(p, dir));
+                        map.insert((vi, code), ni);
+                        ni
+                    }
+                };
+                out.indices.push(ni);
+            }
+        }
+        out
+    }
+
+    /// Tangentes par sommet (xyz = direction +u, w = sens de la bitangente), au format
+    /// glTF : bitangente = normale × tangente × w, et pointe vers le « haut » de l'image.
+    pub fn tangents(&self) -> Vec<glam::Vec4> {
+        let n = self.positions.len();
+        let mut tu = vec![Vec3::ZERO; n];
+        let mut tv = vec![Vec3::ZERO; n];
+        if self.uvs.len() == n {
+            for t in self.indices.chunks_exact(3) {
+                let [a, b, c] = [t[0] as usize, t[1] as usize, t[2] as usize];
+                let (e1, e2) = (self.positions[b] - self.positions[a], self.positions[c] - self.positions[a]);
+                let (d1, d2) = (self.uvs[b] - self.uvs[a], self.uvs[c] - self.uvs[a]);
+                let det = d1.x * d2.y - d2.x * d1.y;
+                if det.abs() < 1e-12 {
+                    continue;
+                }
+                let r = 1.0 / det;
+                let dpdu = (e1 * d2.y - e2 * d1.y) * r;
+                let dpdv = (e2 * d1.x - e1 * d2.x) * r;
+                for i in [a, b, c] {
+                    tu[i] += dpdu;
+                    tv[i] += dpdv;
+                }
+            }
+        }
+        (0..n)
+            .map(|i| {
+                let nm = self.normals[i].normalize_or_zero();
+                let mut t = (tu[i] - nm * nm.dot(tu[i])).normalize_or_zero();
+                if t == Vec3::ZERO {
+                    t = nm.any_orthonormal_vector();
+                }
+                let w = if nm.cross(t).dot(-tv[i]) < 0.0 { -1.0 } else { 1.0 };
+                t.extend(w)
+            })
+            .collect()
+    }
+
+    /// Multiplie les UV : 2.0 = motif deux fois plus petit (plus répété).
+    pub fn uv_scale(mut self, s: f32) -> Mesh {
+        self.uvs.iter_mut().for_each(|uv| *uv *= s);
+        self
+    }
+
+    /// Décale les UV (pour varier le motif entre deux objets identiques).
+    pub fn uv_offset(mut self, o: Vec2) -> Mesh {
+        self.uvs.iter_mut().for_each(|uv| *uv += o);
+        self
+    }
+
+    // ------------------------------------------------------------------
     // Primitives
     // ------------------------------------------------------------------
 
@@ -263,12 +377,7 @@ impl Mesh {
             let (hn, hu, hv) = (h[a], h[(a + 1) % 3], h[(a + 2) % 3]);
             for s in [1.0f32, -1.0] {
                 let c = n * hn * s;
-                let q = [
-                    c - u * hu - v * hv,
-                    c + u * hu - v * hv,
-                    c + u * hu + v * hv,
-                    c - u * hu + v * hv,
-                ];
+                let q = [c - u * hu - v * hv, c + u * hu - v * hv, c + u * hu + v * hv, c - u * hu + v * hv];
                 m.push_flat_quad(q, n * s, color);
             }
         }
@@ -280,12 +389,7 @@ impl Mesh {
         let (x, z) = (size_x * 0.5, size_z * 0.5);
         let mut m = Mesh::new();
         m.push_flat_quad(
-            [
-                Vec3::new(-x, 0.0, -z),
-                Vec3::new(x, 0.0, -z),
-                Vec3::new(x, 0.0, z),
-                Vec3::new(-x, 0.0, z),
-            ],
+            [Vec3::new(-x, 0.0, -z), Vec3::new(x, 0.0, -z), Vec3::new(x, 0.0, z), Vec3::new(-x, 0.0, z)],
             Vec3::Y,
             color,
         );
@@ -295,12 +399,18 @@ impl Mesh {
     /// Objet de révolution autour de l'axe Y (vase, tronc, champignon, bouteille…).
     /// `profile` : points (rayon, hauteur) tracés DE BAS EN HAUT. Commencer et finir
     /// au rayon 0 pour fermer l'objet. Les angles vifs du profil (> 45°) restent nets.
+    /// UV : u autour de l'axe, v le long du profil.
     pub fn lathe(profile: &[Vec2], segments: usize, color: Vec3) -> Mesh {
         let mut m = Mesh::new();
         let segments = segments.max(3);
         let np = profile.len();
         if np < 2 {
             return m;
+        }
+        let rmax = profile.iter().map(|p| p.x).fold(0.0, f32::max).max(1e-3);
+        let mut arc = vec![0.0f32; np];
+        for k in 1..np {
+            arc[k] = arc[k - 1] + profile[k].distance(profile[k - 1]);
         }
         let seg_n: Vec<Vec2> = (0..np - 1)
             .map(|k| {
@@ -314,39 +424,33 @@ impl Mesh {
             if sn == Vec2::ZERO {
                 continue;
             }
-            let n0 = if k > 0 && seg_n[k - 1].dot(sn) > crease {
-                (seg_n[k - 1] + sn).normalize()
-            } else {
-                sn
-            };
-            let n1 = if k + 1 < np - 1 && seg_n[k + 1].dot(sn) > crease {
-                (seg_n[k + 1] + sn).normalize()
-            } else {
-                sn
-            };
+            let n0 = if k > 0 && seg_n[k - 1].dot(sn) > crease { (seg_n[k - 1] + sn).normalize() } else { sn };
+            let n1 = if k + 1 < np - 1 && seg_n[k + 1].dot(sn) > crease { (seg_n[k + 1] + sn).normalize() } else { sn };
             let (p0, p1) = (profile[k], profile[k + 1]);
             let base = m.positions.len() as u32;
-            for i in 0..segments {
-                let th = i as f32 / segments as f32 * TAU;
-                let (s, c) = th.sin_cos();
-                m.push_vertex(
+            for i in 0..=segments {
+                let f = i as f32 / segments as f32;
+                let (s, c) = (f * TAU).sin_cos();
+                let u = f * TAU * rmax;
+                m.push_vertex_uv(
                     Vec3::new(p0.x * c, p0.y, p0.x * s),
                     Vec3::new(n0.x * c, n0.y, n0.x * s),
                     color,
+                    Vec2::new(u, -arc[k]),
                 );
-                m.push_vertex(
+                m.push_vertex_uv(
                     Vec3::new(p1.x * c, p1.y, p1.x * s),
                     Vec3::new(n1.x * c, n1.y, n1.x * s),
                     color,
+                    Vec2::new(u, -arc[k + 1]),
                 );
             }
-            for i in 0..segments {
-                let j = (i + 1) % segments;
+            for i in 0..segments as u32 {
                 let th = (i as f32 + 0.5) / segments as f32 * TAU;
                 let (s, c) = th.sin_cos();
                 let facing = Vec3::new(sn.x * c, sn.y, sn.x * s);
-                let (a0, a1) = (base + 2 * i as u32, base + 2 * i as u32 + 1);
-                let (b0, b1) = (base + 2 * j as u32, base + 2 * j as u32 + 1);
+                let (a0, a1) = (base + 2 * i, base + 2 * i + 1);
+                let (b0, b1) = (base + 2 * i + 2, base + 2 * i + 3);
                 m.push_triangle_facing(a0, b0, b1, facing);
                 m.push_triangle_facing(a0, b1, a1, facing);
             }
@@ -368,31 +472,23 @@ impl Mesh {
     pub fn uv_sphere(r: f32, segments: usize, rings: usize, color: Vec3) -> Mesh {
         let mut m = Mesh::new();
         let (segments, rings) = (segments.max(3), rings.max(2));
-        let top = m.push_vertex(Vec3::Y * r, Vec3::Y, color);
-        for j in 1..rings {
-            let phi = j as f32 / rings as f32 * std::f32::consts::PI;
-            for i in 0..segments {
+        let row = segments as u32 + 1;
+        for j in 0..=rings {
+            let phi = j as f32 / rings as f32 * PI;
+            for i in 0..=segments {
                 let th = i as f32 / segments as f32 * TAU;
                 let n = Vec3::new(phi.sin() * th.cos(), phi.cos(), phi.sin() * th.sin());
-                m.push_vertex(n * r, n, color);
+                m.push_vertex_uv(n * r, n, color, Vec2::new(th * r, phi * r));
             }
         }
-        let bottom = m.push_vertex(-Vec3::Y * r, -Vec3::Y, color);
-        let ring = |j: usize, i: usize| 1 + ((j - 1) * segments + i % segments) as u32;
-        let mut tris = Vec::new();
-        for i in 0..segments {
-            tris.push([top, ring(1, i), ring(1, i + 1)]);
-            tris.push([bottom, ring(rings - 1, i), ring(rings - 1, i + 1)]);
-        }
-        for j in 1..rings - 1 {
-            for i in 0..segments {
-                tris.push([ring(j, i), ring(j + 1, i), ring(j + 1, i + 1)]);
-                tris.push([ring(j, i), ring(j + 1, i + 1), ring(j, i + 1)]);
+        for j in 0..rings as u32 {
+            for i in 0..segments as u32 {
+                let (a, b) = (j * row + i, j * row + i + 1);
+                let (c, d) = (a + row, b + row);
+                let f = m.positions[a as usize] + m.positions[d as usize];
+                m.push_triangle_facing(a, c, d, f);
+                m.push_triangle_facing(a, d, b, f);
             }
-        }
-        for [a, b, c] in tris {
-            let f = m.positions[a as usize] + m.positions[b as usize] + m.positions[c as usize];
-            m.push_triangle_facing(a, b, c, f);
         }
         m
     }
@@ -417,8 +513,7 @@ impl Mesh {
         for _ in 0..subdivisions {
             let mut cache: HashMap<(u32, u32), u32> = HashMap::new();
             let mut mid = |a: u32, b: u32, verts: &mut Vec<Vec3>| -> u32 {
-                let key = (a.min(b), a.max(b));
-                *cache.entry(key).or_insert_with(|| {
+                *cache.entry((a.min(b), a.max(b))).or_insert_with(|| {
                     verts.push(((verts[a as usize] + verts[b as usize]) * 0.5).normalize());
                     (verts.len() - 1) as u32
                 })
@@ -440,26 +535,26 @@ impl Mesh {
             let f = verts[a as usize] + verts[b as usize] + verts[c as usize];
             m.push_triangle_facing(a, b, c, f);
         }
-        m
+        m.uv_box()
     }
 
     /// Tore (anneau, donut) à plat dans le plan XZ.
     pub fn torus(major: f32, minor: f32, segments: usize, sides: usize, color: Vec3) -> Mesh {
         let mut m = Mesh::new();
         let (segments, sides) = (segments.max(3), sides.max(3));
-        for i in 0..segments {
+        for i in 0..=segments {
             let th = i as f32 / segments as f32 * TAU;
             let dir = Vec3::new(th.cos(), 0.0, th.sin());
-            for j in 0..sides {
+            for j in 0..=sides {
                 let ph = j as f32 / sides as f32 * TAU;
                 let n = dir * ph.cos() + Vec3::Y * ph.sin();
-                m.push_vertex(dir * major + n * minor, n, color);
+                m.push_vertex_uv(dir * major + n * minor, n, color, Vec2::new(th * major, ph * minor));
             }
         }
-        let id = |i: usize, j: usize| ((i % segments) * sides + j % sides) as u32;
-        for i in 0..segments {
-            for j in 0..sides {
-                let q = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)];
+        let row = sides as u32 + 1;
+        for i in 0..segments as u32 {
+            for j in 0..sides as u32 {
+                let q = [i * row + j, (i + 1) * row + j, (i + 1) * row + j + 1, i * row + j + 1];
                 let f = q.iter().map(|&k| m.normals[k as usize]).sum::<Vec3>();
                 m.push_triangle_facing(q[0], q[1], q[2], f);
                 m.push_triangle_facing(q[0], q[2], q[3], f);
@@ -483,12 +578,7 @@ impl Mesh {
             let e = b - a;
             let out = Vec3::new(e.y, 0.0, -e.x) * s;
             m.push_flat_quad(
-                [
-                    Vec3::new(a.x, 0.0, a.y),
-                    Vec3::new(b.x, 0.0, b.y),
-                    Vec3::new(b.x, height, b.y),
-                    Vec3::new(a.x, height, a.y),
-                ],
+                [Vec3::new(a.x, 0.0, a.y), Vec3::new(b.x, 0.0, b.y), Vec3::new(b.x, height, b.y), Vec3::new(a.x, height, a.y)],
                 out,
                 color,
             );
@@ -533,10 +623,7 @@ pub fn triangulate(poly: &[Vec2]) -> Vec<[usize; 3]> {
             if (b - a).perp_dot(c - b) <= 1e-9 {
                 continue;
             }
-            let blocked = idx
-                .iter()
-                .any(|&j| j != ia && j != ib && j != ic && inside(poly[j], a, b, c));
-            if blocked {
+            if idx.iter().any(|&j| j != ia && j != ib && j != ic && inside(poly[j], a, b, c)) {
                 continue;
             }
             tris.push([ia, ib, ic]);

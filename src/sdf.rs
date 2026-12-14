@@ -198,7 +198,7 @@ impl Sdf {
 
     /// Convertit en maillage. `detail` = nombre de cellules sur la plus grande dimension
     /// (64 = brouillon, 128 = bien, 200+ = fin). Les limites sont trouvées automatiquement
-    /// dans un cube de ±12 m autour de l'origine.
+    /// dans un cube de ±12 m autour de l'origine. Les UV sont posés par projection boîte.
     pub fn mesh(&self, detail: usize) -> Mesh {
         let (min, max) = self.find_bounds(12.0);
         self.mesh_in(min, max, detail)
@@ -338,7 +338,8 @@ impl Sdf {
         });
 
         // 4. Faces : un quad par arête de grille qui traverse la surface.
-        let mut m = Mesh { positions, normals, colors, indices: Vec::new() };
+        let uvs = vec![glam::Vec2::ZERO; positions.len()];
+        let mut m = Mesh { positions, normals, colors, uvs, indices: Vec::new() };
         for z in 0..n[2] {
             for y in 0..n[1] {
                 for x in 0..n[0] {
@@ -381,7 +382,7 @@ impl Sdf {
                 }
             }
         }
-        m
+        m.uv_box()
     }
 }
 
